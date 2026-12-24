@@ -41,6 +41,8 @@ private final class StubCredentialStore: ClaudeCredentialStoreReading, @unchecke
     var fallback: Data?
     /// Bumped by a test to simulate Claude Code writing a new token.
     var generation = 0
+    /// What the CLI answers when asked whether it is signed in.
+    var cliSignedIn: Bool?
     /// How many times a store was actually opened — the reads that cost the
     /// user a consent dialog.
     private(set) var openCount = 0
@@ -346,6 +348,38 @@ final class ClaudeAccountUsageFetcherTests: XCTestCase {
         store.generation += 1
         _ = await fetcher.fetch()
         XCTAssertGreaterThan(store.openCount, afterFirst, "a changed store is swept again")
+    }
+
+    /// Claude Code rewrites its item while signed out too, and each rewrite
+    /// voids "Always Allow". Reopening the stores every time asked for the
+    /// password every two minutes; only a sign-in the CLI confirms may.
+    func testARewrittenStoreStaysShutUntilTheCLIIsSignedIn() async {
+        let store = StubCredentialStore(items: [("Claude Code-credentials", 0, .data(Self.husk))])
+        store.cliSignedIn = false
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let fetcher = ClaudeAccountUsageFetcher(
+            now: { store.now },
+            session: URLSession(configuration: config),
+            stores: store,
+            cliSignedIn: { store.cliSignedIn }
+        )
+
+        guard case .signedOut = await fetcher.fetch() else { return XCTFail("expected signedOut") }
+        XCTAssertEqual(store.openCount, 1)
+
+        for _ in 0..<3 {
+            store.generation += 1
+            guard case .signedOut = await fetcher.fetch() else { return XCTFail("expected signedOut") }
+        }
+        XCTAssertEqual(store.openCount, 1, "rewrites while signed out open nothing")
+
+        store.items = [("Claude Code-credentials", 0, .data(Self.live))]
+        store.generation += 1
+        store.cliSignedIn = true
+        StubURLProtocol.body = Data(#"{"five_hour":{"utilization":26,"resets_at":"2026-08-24T18:00:00Z"}}"#.utf8)
+        guard case .usage = await fetcher.fetch() else { return XCTFail("expected usage") }
+        XCTAssertEqual(store.openCount, 2, "a confirmed sign-in is picked up")
     }
 
     /// Retry is the one path that should pay for the reads again: someone
