@@ -193,7 +193,9 @@ first time, and you may see **two** dialogs in a row. That is expected:
    app's code-signing requirement, which embeds its bundle identifier, so it
    survives reinstalls via `task install` but not a change of identifier — and
    not Claude Code rewriting the item itself, which it does on every token
-   refresh. Expect to answer again occasionally.
+   refresh. Expect to answer again occasionally. While Claude Code is signed
+   out, AgentHearth does not reopen the item until the CLI reports a sign-in or
+   you press **Retry Now**.
 
 To stop the first dialog from coming back, open Keychain Access, right-click
 the *login* keychain, choose *Change Settings*, and disable automatic locking.
