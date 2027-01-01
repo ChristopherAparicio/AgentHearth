@@ -50,6 +50,12 @@ final class AccountUsagePoller {
     /// feature is switched off) for injection into the Claude connector.
     @ObservationIgnored var ingest: (AccountUsage?) async -> Void = { _ in }
 
+    /// Called once when the sign-in is found missing, and again only after
+    /// usage has flowed in between: one notification per sign-out, however
+    /// many polls confirm it.
+    @ObservationIgnored var onSignInNeeded: () -> Void = {}
+    private var hasReportedSignInNeeded = false
+
     var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
@@ -171,6 +177,7 @@ final class AccountUsagePoller {
         case let .usage(usage):
             remedy = nil
             failureFingerprint = nil
+            hasReportedSignInNeeded = false
             signInGraceUntil = .distantPast
             lastUsage = usage
             await ingest(applyingPreferences(to: usage))
@@ -180,6 +187,10 @@ final class AccountUsagePoller {
             await withdrawUsage(remedy: .signIn)
             status = "Not signed in — run `claude auth login` in a terminal"
             nextFetchAt = backoff(normally: 30 * 60)
+            if isEnabled, !hasReportedSignInNeeded {
+                hasReportedSignInNeeded = true
+                onSignInNeeded()
+            }
         case .tokenExpired:
             await withdrawUsage(remedy: .refreshToken)
             status = "Claude sign-in expired — run Claude Code once to refresh it"

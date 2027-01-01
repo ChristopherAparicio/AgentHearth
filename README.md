@@ -195,7 +195,8 @@ first time, and you may see **two** dialogs in a row. That is expected:
    not Claude Code rewriting the item itself, which it does on every token
    refresh. Expect to answer again occasionally. While Claude Code is signed
    out, AgentHearth does not reopen the item until the CLI reports a sign-in or
-   you press **Retry Now**.
+   you press **Retry Now**. It sends one notification instead; clicking it
+   starts the sign-in.
 
 To stop the first dialog from coming back, open Keychain Access, right-click
 the *login* keychain, choose *Change Settings*, and disable automatic locking.

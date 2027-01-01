@@ -383,6 +383,9 @@ final class AppModel {
         accountUsagePoller.ingest = { [monitor] usage in
             await monitor.ingestAccountUsage(usage)
         }
+        accountUsagePoller.onSignInNeeded = { [weak self] in
+            self?.notifyClaudeSignInNeeded()
+        }
         notificationAdmin.policy = { [weak self] in
             self?.notificationPolicy ?? NotificationPolicy()
         }
@@ -486,6 +489,9 @@ final class AppModel {
         }
         notifications.onPromoteSession = { [weak model] target in
             model?.sessionFocus.pin(target: target)
+        }
+        notifications.onSignInToClaude = { [weak model] in
+            model?.resolveClaudeUsageRemedy()
         }
         notifications.onWillPresent = { [weak model] identifier in
             model?.notificationAdmin.markNotificationPresented(identifier)
@@ -615,6 +621,20 @@ final class AppModel {
         }
         await reportScheduler.deliverMorningRecapIfNeeded(in: collectedSnapshots, context: reportContext)
         await reportScheduler.deliverScheduledHistoryReportIfNeeded(context: reportContext)
+    }
+
+    private func notifyClaudeSignInNeeded() {
+        guard alertRules.preferences.notificationsEnabled else { return }
+        let alert = AgentAlert(
+            id: "claude-sign-in-\(UUID().uuidString)",
+            sourceID: .agentHearth,
+            type: MacNotificationCenter.claudeSignInAlertType,
+            severity: .warning,
+            title: "Claude Code is signed out",
+            summary: "Sign in again to bring usage limits and reset times back."
+        )
+        let playSound = notificationPolicy.shouldPlaySound(for: alert.severity, smartSleepMode: smartSleep.mode)
+        Task { _ = await notificationCenter.deliver(alert, playSound: playSound) }
     }
 
     var nextPollingIntervalSeconds: Double {
