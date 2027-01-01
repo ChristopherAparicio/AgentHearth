@@ -64,6 +64,7 @@ final class MacNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
     private var hasRequestedAuthorizationFromDelivery = false
     private static let cacheExpiryCategory = "cache-expiry"
     private static let sessionPromoteCategory = "session-promote"
+    nonisolated static let claudeSignInAlertType = "claude.sign-in"
     private static let openSessionAction = "open-session"
     private static let ignoreCurrentCacheAction = "ignore-current-cache"
     private static let promoteSessionAction = "PROMOTE_SESSION"
@@ -72,6 +73,7 @@ final class MacNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
     var onOpenTarget: ((SessionTarget) -> Void)?
     var onIgnoreCurrentCache: ((SessionTarget) -> Void)?
     var onPromoteSession: ((SessionTarget) -> Void)?
+    var onSignInToClaude: (() -> Void)?
     var onWillPresent: ((String) -> Void)?
 
     override init() {
@@ -106,7 +108,15 @@ final class MacNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category, promoteCategory])
+        // The button and the notification body do the same thing: start the
+        // sign-in. The alert type doubles as the category identifier.
+        let signInCategory = UNNotificationCategory(
+            identifier: Self.claudeSignInAlertType,
+            actions: [UNNotificationAction(identifier: "sign-in", title: "Sign In", options: [.foreground])],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, promoteCategory, signInCategory])
     }
 
     /// `activating` must be true only for user-initiated requests (the Settings
@@ -192,6 +202,9 @@ final class MacNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
         if alert.type == "session.promote" {
             content.categoryIdentifier = Self.sessionPromoteCategory
         }
+        if alert.type == Self.claudeSignInAlertType {
+            content.categoryIdentifier = Self.claudeSignInAlertType
+        }
         if let target = alert.sessionTarget {
             content.userInfo = [
                 "providerID": target.providerID.rawValue,
@@ -229,6 +242,10 @@ final class MacNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        if response.notification.request.content.categoryIdentifier == Self.claudeSignInAlertType {
+            await MainActor.run { [weak self] in self?.onSignInToClaude?() }
+            return
+        }
         guard let target = sessionTarget(from: response.notification.request.content.userInfo) else { return }
         let actionIdentifier = response.actionIdentifier
         await MainActor.run { [weak self] in

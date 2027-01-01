@@ -86,6 +86,33 @@ final class AccountUsagePollerTests: XCTestCase {
         XCTAssertEqual(poller.status, "Not signed in — run `claude auth login` in a terminal")
     }
 
+    /// One notification per sign-out: polls that merely confirm it, or a
+    /// network failure in between, must not repeat it.
+    func testASignOutIsReportedOnceUntilUsageFlowsAgain() async {
+        let fetcher = FakeAccountUsageFetcher()
+        let (poller, _) = makePoller(fetcher)
+        var reports = 0
+        poller.onSignInNeeded = { reports += 1 }
+        func poll(_ outcome: AccountUsageFetchOutcome) async {
+            fetcher.outcome = outcome
+            await poller.retryNow()
+            await poller.refreshIfNeeded()
+        }
+
+        await poll(.keychainAccessDenied)
+        XCTAssertEqual(reports, 0, "a refused read is not a sign-out")
+
+        await poll(.signedOut)
+        await poll(.signedOut)
+        await poll(.failed("network down"))
+        await poll(.signedOut)
+        XCTAssertEqual(reports, 1)
+
+        await poll(.usage(usage()))
+        await poll(.signedOut)
+        XCTAssertEqual(reports, 2, "a new sign-out is worth a new notification")
+    }
+
     func testEachCredentialFaultCarriesItsOwnRemedy() async {
         let cases: [(AccountUsageFetchOutcome, AccountUsageRemedy)] = [
             (.signedOut, .signIn),

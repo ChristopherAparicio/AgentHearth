@@ -203,6 +203,15 @@ public struct ClaudeAccountUsageFetcher: Sendable {
             if let remembered = await credentialCache.rememberedFailure(for: token) {
                 return remembered
             }
+            // A changed store is not necessarily a sign-in: Claude Code also
+            // rewrites its item while signed out, every couple of minutes, and
+            // each rewrite resets the item's access list — "Always Allow"
+            // included. So once a sweep has failed, ask the CLI, which raises
+            // no dialog, before opening anything again.
+            if await credentialCache.hasFailure, await cliSignedIn() == false {
+                await credentialCache.rememberFailure(.signedOut, for: token, generation: generation)
+                return .signedOut
+            }
             let lookup = await readCredentials()
             switch lookup {
             case let .found(fresh):
@@ -396,6 +405,8 @@ private actor CredentialCache {
     /// it was reached under. Held so the dialogs it cost are not paid again
     /// for an answer that cannot have changed.
     private var failure: (token: String, outcome: AccountUsageFetchOutcome)?
+    /// Whether the last sweep failed, whatever the stores look like now.
+    var hasFailure: Bool { failure != nil }
     /// Bumped whenever a remembered verdict is dropped, so a sweep that began
     /// earlier cannot write its own conclusion over the fresh slate.
     private(set) var generation = 0
